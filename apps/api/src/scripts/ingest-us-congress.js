@@ -25,7 +25,6 @@
 import { pool } from "../lib/db.js";
 
 const CONGRESS_API_BASE = "https://api.congress.gov/v3";
-const GOVTRACK_API_BASE = "https://www.govtrack.us/api/v2";
 
 // Reprise automatique sur erreur réseau transitoire (ex. "SocketError:
 // other side closed", rencontré le 9 août 2026 en production sur une
@@ -270,7 +269,7 @@ async function ingestHouseVotes(apiKey, congress, session, limitVotes) {
 }
 
 // ---------------------------------------------------------------------
-// 4. Votes + positions — Sénat (GovTrack, liste JSON + export CSV par vote)
+// 4. Votes + positions — Sénat (senate.gov, XML officiels)
 // ---------------------------------------------------------------------
 // Congress.gov renvoie le nom complet de l'État ("California"), tandis que
 // l'export CSV de GovTrack utilise l'abréviation postale ("CA") — sans
@@ -282,31 +281,6 @@ async function ingestHouseVotes(apiKey, congress, session, limitVotes) {
 // un rattachement exact des senateurs plutot que par nom+etat (fragile).
 // Recuperee une seule fois par appel a ingestSenateVotes(), pas par vote.
 const LEGISLATORS_CSV_URL = "https://unitedstates.github.io/congress-legislators/legislators-current.csv";
-
-async function fetchGovtrackToBioguideMap() {
-  const map = new Map();
-  try {
-    const text = await fetchText(LEGISLATORS_CSV_URL);
-    const lines = text.trim().split("\n");
-    const header = splitCsvLine(lines[0]).map((h) => h.trim());
-    const govtrackIdx = header.indexOf("govtrack_id");
-    const bioguideIdx = header.indexOf("bioguide_id");
-    if (govtrackIdx === -1 || bioguideIdx === -1) {
-      console.error("  [avertissement] Colonnes govtrack_id/bioguide_id introuvables dans congress-legislators - repli sur nom+etat pour tous les senateurs.");
-      return map;
-    }
-    for (const line of lines.slice(1)) {
-      const values = splitCsvLine(line);
-      const govtrackId = (values[govtrackIdx] || "").trim();
-      const bioguideId = (values[bioguideIdx] || "").trim();
-      if (govtrackId && bioguideId) map.set(govtrackId, bioguideId);
-    }
-    console.log(`  Table de correspondance GovTrack -> bioguideId chargee (${map.size} legislateur(s)).`);
-  } catch (err) {
-    console.error(`  [avertissement] Echec du chargement de la table de correspondance congress-legislators (${err.message}) - repli sur nom+etat pour tous les senateurs.`);
-  }
-  return map;
-}
 
 const STATE_ABBR_TO_NAME = {
   AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California",
@@ -340,43 +314,109 @@ function splitCsvLine(line) {
   return fields;
 }
 
-function parseCsv(text) {
-  // Le fichier commence par une ligne de titre libre, puis l'en-tête CSV
-  // réel à la 2e ligne — on saute la 1re. Découpage caractère par
-  // caractère (pas une regex) : nécessaire car la colonne "district" est
-  // systématiquement vide pour le Sénat (pas de circonscription), et une
-  // regex simple désaligne tous les champs suivants sur un champ vide.
-  const lines = text.trim().split("\n").slice(1);
-  const header = splitCsvLine(lines[0]);
-  return lines.slice(1).map((line) => {
-    const values = splitCsvLine(line);
-    const row = {};
-    header.forEach((h, i) => {
-      row[h.trim()] = (values[i] || "").replace(/^"|"$/g, "");
-    });
-    return row;
-  });
+// Décodage minimal des entités XML présentes dans les flux du Sénat.
+function xmlText(s) {
+  return (s || "")
+    .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/\s+/g, " ").trim();
 }
 
-async function ingestSenateVotes(congress, limitVotes) {
-  let offset = 0;
-  const govtrackToBioguide = await fetchGovtrackToBioguideMap();
-  let loggedGovtrackCsvColumns = false;
-  const limit = 100;
-  let total = Infinity;
+function xmlTag(block, tag) {
+  const m = block.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`));
+  return m ? xmlText(m[1]) : "";
+}
+
+const MONTHS = {
+  January: "01", February: "02", March: "03", April: "04", May: "05", June: "06",
+  July: "07", August: "08", September: "09", October: "10", November: "11", December: "12",
+};
+
+// "January 9, 2025,  02:54 PM" -> "2025-01-09"
+function senateVoteDate(text) {
+  const m = (text || "").match(/([A-Za-z]+)\s+(\d{1,2}),\s+(\d{4})/);
+  if (!m || !MONTHS[m[1]]) return null;
+  return `${m[3]}-${MONTHS[m[1]]}-${m[2].padStart(2, "0")}`;
+}
+
+// Table lis_id (identifiant du Sénat, ex. "S428") -> bioguideId, via
+// congress-legislators. Les flux du Sénat identifient les votants par ce
+// lis_member_id.
+async function fetchLisToBioguideMap() {
+  const map = new Map();
+  try {
+    const text = await fetchText(LEGISLATORS_CSV_URL);
+    const lines = text.trim().split("\n");
+    const header = splitCsvLine(lines[0]).map((h) => h.trim());
+    const lisIdx = header.indexOf("lis_id");
+    const bioguideIdx = header.indexOf("bioguide_id");
+    if (lisIdx === -1 || bioguideIdx === -1) {
+      console.error("  [avertissement] Colonnes lis_id/bioguide_id introuvables dans congress-legislators - repli sur nom+etat.");
+      return map;
+    }
+    for (const line of lines.slice(1)) {
+      const values = splitCsvLine(line);
+      const lisId = (values[lisIdx] || "").trim();
+      const bioguideId = (values[bioguideIdx] || "").trim();
+      if (lisId && bioguideId) map.set(lisId, bioguideId);
+    }
+    console.log(`  Table de correspondance lis_id -> bioguideId chargee (${map.size} legislateur(s)).`);
+  } catch (err) {
+    console.error(`  [avertissement] Echec du chargement de congress-legislators (${err.message}) - repli sur nom+etat.`);
+  }
+  return map;
+}
+
+// Votes du Sénat — source officielle senate.gov (XML publics : liste des
+// votes d'une session + un fichier par vote). GovTrack, utilisé jusqu'au
+// 7 décembre 2026, répondait 403 (blocage anti-robot) aux requêtes du
+// serveur, ce qui faisait échouer toute l'ingestion américaine depuis le
+// 1er novembre. L'external_id est préfixé par la session (comme pour la
+// Chambre) : le numéro d'appel recommence à 1 à chaque session.
+async function ingestSenateVotes(congress, sessions, limitVotes) {
+  const lisToBioguide = await fetchLisToBioguideMap();
   let voteCount = 0;
+  let detailed = 0;
 
-  while (offset < total) {
-    const listUrl = `${GOVTRACK_API_BASE}/vote?congress=${congress}&chamber=senate&limit=${limit}&offset=${offset}`;
-    const listData = await fetchJson(listUrl);
-    total = listData.meta?.total_count ?? listData.objects.length;
+  for (const session of sessions) {
+    if (voteCount >= limitVotes) break;
+    let menu;
+    try {
+      menu = await fetchText(`https://www.senate.gov/legislative/LIS/roll_call_lists/vote_menu_${congress}_${session}.xml`);
+    } catch (err) {
+      // Session pas encore ouverte (404) : rien à importer, pas une erreur.
+      if (/^404 /.test(err.message)) continue;
+      throw err;
+    }
+    const numbers = [...menu.matchAll(/<vote_number>(\d+)<\/vote_number>/g)]
+      .map((m) => parseInt(m[1], 10))
+      .sort((x, y) => x - y);
 
-    for (const v of listData.objects) {
+    for (const number of numbers) {
       if (voteCount >= limitVotes) break;
-      if (!v.link) continue;
-      const numberMatch = v.link.match(/\/s(\d+)$/);
-      if (!numberMatch) continue;
-      const number = numberMatch[1];
+      const externalId = `${session}-${number}`;
+
+      // Scrutin déjà entièrement détaillé : son résultat ne change plus.
+      const known = await pool.query(
+        `SELECT v.id, EXISTS (SELECT 1 FROM parliament_member_votes mv WHERE mv.vote_id = v.id) AS has_positions
+         FROM parliament_votes v
+         WHERE v.country_code = 'us' AND v.chamber = 'upper' AND v.external_id = $1`,
+        [externalId]
+      );
+      if (known.rows[0]?.has_positions) {
+        voteCount++;
+        continue;
+      }
+
+      const padded = String(number).padStart(5, "0");
+      const sourceUrl = `https://www.senate.gov/legislative/LIS/roll_call_votes/vote${congress}${session}/vote_${congress}_${session}_${padded}.xml`;
+      const xml = await fetchText(sourceUrl);
+
+      const question = xmlTag(xml, "vote_question_text") || xmlTag(xml, "question") || `Vote ${number}`;
+      const documentName = xmlTag(xml, "document_name");
+      const result = xmlTag(xml, "vote_result");
+      const yeas = parseInt(xmlTag(xml, "yeas"), 10) || 0;
+      const nays = parseInt(xmlTag(xml, "nays"), 10) || 0;
 
       const voteResult = await pool.query(
         `INSERT INTO parliament_votes
@@ -387,86 +427,41 @@ async function ingestSenateVotes(congress, limitVotes) {
            question = $2, bill_number = $3, vote_date = $4, result = $5,
            yes_count = $6, no_count = $7, source_url = $8, updated_at = now()
          RETURNING id`,
-        [
-          number,
-          v.question || `Vote ${number}`,
-          v.related_bill?.display_number || null,
-          v.created ? v.created.slice(0, 10) : null,
-          v.passed === true ? "Passed" : v.passed === false ? "Failed" : null,
-          v.total_plus || 0,
-          v.total_minus || 0,
-          v.link,
-        ]
+        [externalId, question, documentName || null, senateVoteDate(xmlTag(xml, "vote_date")), result || null, yeas, nays, sourceUrl]
       );
       const voteId = voteResult.rows[0].id;
 
-      // Même principe que côté Chambre : on saute l'export CSV (un
-      // téléchargement par vote) si ce scrutin est déjà entièrement
-      // détaillé depuis un passage précédent.
-      const alreadyDetailed = await pool.query(
-        "SELECT 1 FROM parliament_member_votes WHERE vote_id = $1 LIMIT 1",
-        [voteId]
-      );
-      if (alreadyDetailed.rows.length > 0) {
-        voteCount++;
-        continue;
-      }
-
-      // Positions individuelles — export CSV de la page du vote (l'endpoint
-      // JSON vote_voter est actuellement hors service côté GovTrack).
-      const csvText = await fetchText(`${v.link}/export/csv`);
-      const rows = parseCsv(csvText);
-
       let abstain = 0, notVoting = 0;
-      let rowIndex = 0;
-      for (const row of rows) {
-        rowIndex++;
-        if (rowIndex === 1 && !loggedGovtrackCsvColumns) {
-          console.log(`  [diagnostic] Colonnes disponibles dans l'export CSV GovTrack : ${Object.keys(row).join(", ")}`);
-          loggedGovtrackCsvColumns = true;
-        }
-
-        // Tentative de correspondance exacte via bioguideId (à partir de
-        // l'identifiant GovTrack numérique du votant, si présent dans cet
-        // export et connu de la table de correspondance congress-legislators).
-        // Sinon, repli sur nom+état (comportement historique, fragile mais
-        // suffisant en pratique — voir plus bas).
-        const govtrackPersonId = row.person || row.person_id || row.id || null;
+      const members = [...xml.matchAll(/<member>([\s\S]*?)<\/member>/g)].map((m) => m[1]);
+      for (const block of members) {
+        const lisId = xmlTag(block, "lis_member_id");
         let memberId = null;
-        if (govtrackPersonId && govtrackToBioguide.has(govtrackPersonId)) {
-          const bioguideId = govtrackToBioguide.get(govtrackPersonId);
-          const exactResult = await pool.query(
-            `SELECT id FROM parliament_members WHERE country_code = 'us' AND chamber = 'upper' AND external_id = $1`,
-            [bioguideId]
+
+        if (lisId && lisToBioguide.has(lisId)) {
+          const exact = await pool.query(
+            "SELECT id FROM parliament_members WHERE country_code = 'us' AND chamber = 'upper' AND external_id = $1",
+            [lisToBioguide.get(lisId)]
           );
-          if (exactResult.rows.length > 0) {
-            memberId = exactResult.rows[0].id;
-          }
+          if (exact.rows.length > 0) memberId = exact.rows[0].id;
         }
-
         if (!memberId) {
-          // Repli : rattachement par nom+état. Les membres sont identifiés
-          // par un ID GovTrack interne ("person"), pas directement par le
-          // bioguideId de Congress.gov — sans correspondance exacte via
-          // congress-legislators (colonne absente de cet export précis, ou
-          // législateur non trouvé dans la table de correspondance), on
-          // retombe sur ce rattachement approximatif (peu d'homonymes au
-          // Sénat, 100 sièges, donc suffisant en pratique).
-          const cleanName = (row.name || "").replace(/^Sen\.\s*/, "").replace(/\s*\[.*?\]$/, "").trim();
-          const lastName = cleanName.split(" ").pop();
-
-          const memberResult = await pool.query(
+          // Repli : nom + état (100 sièges, peu d'homonymes).
+          const state = xmlTag(block, "state");
+          const lastName = xmlTag(block, "last_name");
+          if (!lastName) continue;
+          const fallback = await pool.query(
             `SELECT id FROM parliament_members
              WHERE country_code = 'us' AND chamber = 'upper'
                AND state_or_region = $1 AND last_name ILIKE $2
              LIMIT 1`,
-            [STATE_ABBR_TO_NAME[row.state] || row.state, `%${lastName}%`]
+            [STATE_ABBR_TO_NAME[state] || state, lastName]
           );
-          if (memberResult.rows.length === 0) continue;
-          memberId = memberResult.rows[0].id;
+          if (fallback.rows.length === 0) continue;
+          memberId = fallback.rows[0].id;
         }
 
-        const position = { Yea: "yes", Nay: "no", Present: "abstain", "Not Voting": "not_voting" }[row.vote] || "not_voting";
+        const cast = xmlTag(block, "vote_cast");
+        const position = { Yea: "yes", Nay: "no", Guilty: "yes", "Not Guilty": "no", Present: "abstain", "Not Voting": "not_voting" }[cast] || "not_voting";
         if (position === "abstain") abstain++;
         else if (position === "not_voting") notVoting++;
 
@@ -482,10 +477,23 @@ async function ingestSenateVotes(congress, limitVotes) {
         [abstain, notVoting, voteId]
       );
       voteCount++;
+      detailed++;
     }
-    offset += limit;
-    if (voteCount >= limitVotes) break;
   }
+
+  // Anciens scrutins du Sénat importés depuis GovTrack : leur external_id
+  // était le seul numéro d'appel (sans session), donc ceux d'une session
+  // écrasaient ceux de l'autre. Remplacés par les scrutins ci-dessus (les
+  // positions partent avec, ON DELETE CASCADE). Seulement si ce passage a
+  // bien importé des scrutins, pour ne jamais vider la base sur un échec.
+  if (voteCount > 0) {
+    const del = await pool.query(
+      `DELETE FROM parliament_votes
+       WHERE country_code = 'us' AND chamber = 'upper' AND external_id !~ '^[0-9]+-[0-9]+$'`
+    );
+    if (del.rowCount > 0) console.log(`  ${del.rowCount} ancien(s) scrutin(s) du Sénat (source GovTrack) supprimé(s).`);
+  }
+  console.log(`  Sénat : ${voteCount} scrutin(s) traité(s), ${detailed} détaillé(s) ce passage.`);
   return voteCount;
 }
 
@@ -513,7 +521,7 @@ export async function ingestUsCongress({ congress = 119, sessions = [1, 2], limi
     houseVoteCount += await ingestHouseVotes(apiKey, congress, session, limitVotes);
   }
 
-  const senateVoteCount = await ingestSenateVotes(congress, limitVotes);
+  const senateVoteCount = await ingestSenateVotes(congress, sessions, limitVotes);
 
   return {
     membersHouse: memberCounts.lower,
