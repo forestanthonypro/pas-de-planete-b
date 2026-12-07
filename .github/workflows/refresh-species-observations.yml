@@ -14,12 +14,17 @@ on:
     - cron: "*/20 * * * *"
   workflow_dispatch: {}
 
+# Les appels passent par .github/scripts/call-ingest.sh : quelques nouvelles
+# tentatives sur panne DNS/connexion/502 rapide (502 simultanés du 1er décembre
+# 2026), jamais après un dépassement de délai.
 jobs:
   refresh-species-observations:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
       - name: Traiter une tranche (reprend automatiquement où le cycle précédent s'est arrêté)
-        run: |
-          curl -f -X POST "${{ secrets.API_URL }}/api/admin/ingest/species-observations?resume=true&maxDurationMinutes=15" \
-            -H "x-ingest-token: ${{ secrets.INGEST_TOKEN }}" \
-            --max-time 1000
+        env:
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
+        run: .github/scripts/call-ingest.sh "${{ secrets.API_URL }}/api/admin/ingest/species-observations?resume=true&maxDurationMinutes=15" 1000

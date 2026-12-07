@@ -7,11 +7,17 @@ on:
     - cron: "0 */6 * * *"
   workflow_dispatch: {}
 
+# Les appels passent par .github/scripts/call-ingest.sh : quelques nouvelles
+# tentatives sur panne DNS/connexion/502 rapide (502 simultanés du 1er décembre
+# 2026), jamais après un dépassement de délai.
 jobs:
   refresh-fires:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
       - name: Ré-ingérer les feux actifs
-        run: |
-          curl -f -X POST "${{ secrets.API_URL }}/api/admin/ingest/fires" \
-            -H "x-ingest-token: ${{ secrets.INGEST_TOKEN }}"
+        env:
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
+        run: .github/scripts/call-ingest.sh "${{ secrets.API_URL }}/api/admin/ingest/fires"

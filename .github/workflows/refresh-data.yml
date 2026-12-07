@@ -5,80 +5,110 @@ on:
     - cron: "0 4 1 * *"
   workflow_dispatch: {}
 
+# Les appels passent par .github/scripts/call-ingest.sh : quelques nouvelles
+# tentatives sur panne DNS/connexion/502 rapide (502 simultanés du 1er décembre
+# 2026), jamais après un dépassement de délai.
 jobs:
   refresh-co2:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
       - name: Ré-ingérer les émissions de CO2
-        run: |
-          curl -f -X POST "${{ secrets.API_URL }}/api/admin/ingest/co2" \
-            -H "x-ingest-token: ${{ secrets.INGEST_TOKEN }}"
+        env:
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
+        run: .github/scripts/call-ingest.sh "${{ secrets.API_URL }}/api/admin/ingest/co2"
 
   refresh-power-plants:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
       - name: Ré-ingérer les centrales électriques
-        run: |
-          curl -f -X POST "${{ secrets.API_URL }}/api/admin/ingest/power-plants" \
-            -H "x-ingest-token: ${{ secrets.INGEST_TOKEN }}"
+        env:
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
+        run: .github/scripts/call-ingest.sh "${{ secrets.API_URL }}/api/admin/ingest/power-plants"
 
   refresh-electricity:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
       - name: Ré-ingérer la génération électrique réelle
-        run: |
-          curl -f -X POST "${{ secrets.API_URL }}/api/admin/ingest/electricity" \
-            -H "x-ingest-token: ${{ secrets.INGEST_TOKEN }}"
+        env:
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
+        run: .github/scripts/call-ingest.sh "${{ secrets.API_URL }}/api/admin/ingest/electricity"
 
   refresh-species:
     needs: [refresh-co2, refresh-power-plants]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
       - name: Ré-ingérer les espèces (dépend des pays déjà connus via CO2/énergie)
-        run: |
-          curl -f -X POST "${{ secrets.API_URL }}/api/admin/ingest/species" \
-            -H "x-ingest-token: ${{ secrets.INGEST_TOKEN }}"
+        env:
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
+        run: .github/scripts/call-ingest.sh "${{ secrets.API_URL }}/api/admin/ingest/species"
 
   refresh-species-threatened:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
       - name: Ré-ingérer le comptage officiel d'espèces menacées (IUCN)
-        run: |
-          curl -f -X POST "${{ secrets.API_URL }}/api/admin/ingest/species-threatened" \
-            -H "x-ingest-token: ${{ secrets.INGEST_TOKEN }}"
+        env:
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
+        run: .github/scripts/call-ingest.sh "${{ secrets.API_URL }}/api/admin/ingest/species-threatened"
 
   refresh-vegetation:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
       - name: Ré-ingérer la perte de couverture arborée
-        run: |
-          curl -f -X POST "${{ secrets.API_URL }}/api/admin/ingest/vegetation" \
-            -H "x-ingest-token: ${{ secrets.INGEST_TOKEN }}"
+        env:
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
+        run: .github/scripts/call-ingest.sh "${{ secrets.API_URL }}/api/admin/ingest/vegetation"
 
   refresh-water:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
       - name: Ré-ingérer les données eau
-        run: |
-          curl -f -X POST "${{ secrets.API_URL }}/api/admin/ingest/water" \
-            -H "x-ingest-token: ${{ secrets.INGEST_TOKEN }}"
+        env:
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
+        run: .github/scripts/call-ingest.sh "${{ secrets.API_URL }}/api/admin/ingest/water"
 
   refresh-pollution:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
       - name: Ré-ingérer la pollution de l'air (PM2.5)
-        run: |
-          curl -f -X POST "${{ secrets.API_URL }}/api/admin/ingest/pollution" \
-            -H "x-ingest-token: ${{ secrets.INGEST_TOKEN }}"
+        env:
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
+        run: .github/scripts/call-ingest.sh "${{ secrets.API_URL }}/api/admin/ingest/pollution"
 
   refresh-world-benchmarks:
     needs: [refresh-co2, refresh-electricity, refresh-water, refresh-vegetation, refresh-pollution, refresh-species-threatened]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
       - name: Ré-ingérer les repères mondiaux (dépend des autres modules déjà à jour)
-        run: |
-          curl -f -X POST "${{ secrets.API_URL }}/api/admin/ingest/world-benchmarks" \
-            -H "x-ingest-token: ${{ secrets.INGEST_TOKEN }}"
+        env:
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
+        run: .github/scripts/call-ingest.sh "${{ secrets.API_URL }}/api/admin/ingest/world-benchmarks"
 
   # --- Démocratie France (Assemblée nationale, 17e législature) ---
   # Déplacé dans refresh-democracy-france.yml (cadence hebdomadaire) le 11
@@ -94,22 +124,26 @@ jobs:
   refresh-us-congress:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
       - name: Ré-ingérer les élus et votes du Congrès américain (peut prendre plusieurs minutes)
-        run: |
-          curl -f -X POST "${{ secrets.API_URL }}/api/admin/ingest/us-congress" \
-            -H "x-ingest-token: ${{ secrets.INGEST_TOKEN }}" \
-            --max-time 1200
+        env:
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
+        run: .github/scripts/call-ingest.sh "${{ secrets.API_URL }}/api/admin/ingest/us-congress" 1200
 
   # --- Congrès espagnol (schéma générique parliament_*) ---
   # Indépendant des autres jobs : pays et schéma de données distincts.
   refresh-spain-congress:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
       - name: Ré-ingérer les députés et votes du Congrès espagnol
-        run: |
-          curl -f -X POST "${{ secrets.API_URL }}/api/admin/ingest/spain-congress" \
-            -H "x-ingest-token: ${{ secrets.INGEST_TOKEN }}" \
-            --max-time 600
+        env:
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
+        run: .github/scripts/call-ingest.sh "${{ secrets.API_URL }}/api/admin/ingest/spain-congress" 600
 
   # --- Sénat italien (schéma générique parliament_*) ---
   # Indépendant des autres jobs : pays et schéma de données distincts.
@@ -118,11 +152,13 @@ jobs:
   refresh-italy-senate:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
       - name: Ré-ingérer les sénateurs et votes du Sénat italien
-        run: |
-          curl -f -X POST "${{ secrets.API_URL }}/api/admin/ingest/italy-senate" \
-            -H "x-ingest-token: ${{ secrets.INGEST_TOKEN }}" \
-            --max-time 600
+        env:
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
+        run: .github/scripts/call-ingest.sh "${{ secrets.API_URL }}/api/admin/ingest/italy-senate" 600
 
   # --- Sénat espagnol : volontairement absent d'ici ---
   # senado.es bloque (Akamai) les requêtes venant d'IP de datacenter —
@@ -138,8 +174,10 @@ jobs:
   refresh-italy-camera:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
       - name: Ré-ingérer les députés et votes de la Chambre italienne
-        run: |
-          curl -f -X POST "${{ secrets.API_URL }}/api/admin/ingest/italy-camera" \
-            -H "x-ingest-token: ${{ secrets.INGEST_TOKEN }}" \
-            --max-time 600
+        env:
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
+        run: .github/scripts/call-ingest.sh "${{ secrets.API_URL }}/api/admin/ingest/italy-camera" 600

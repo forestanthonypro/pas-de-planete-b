@@ -1,15 +1,38 @@
 version: 2
+
+# Cadence mensuelle + regroupement : depuis la mi-novembre 2026, la cadence
+# hebdomadaire avec une PR par paquet produisait jusqu'à 6 PR (donc 6 e-mails)
+# par semaine pour un projet à un seul mainteneur. Maintenant : au plus une PR
+# « mises à jour mineures et correctifs » par application et par mois, plus les
+# groupes ci-dessous. Les versions MAJEURES restent des PR séparées (elles
+# demandent une décision), sauf celles explicitement refusées dans `ignore`.
+#
+# Les correctifs de SÉCURITÉ ne dépendent pas de ce calendrier : ils passent par
+# les alertes Dependabot (Settings > Advanced Security), pas par ces mises à
+# jour de version. Un avis grave se traite donc sans attendre le mois suivant.
+#
+# Ordre des groupes : une dépendance va dans le PREMIER groupe qui la contient,
+# donc les groupes précis (react, next, capacitor) passent avant le groupe
+# fourre-tout « minor-and-patch ».
+
 updates:
   - package-ecosystem: "npm"
     directory: "/apps/api"
     schedule:
-      interval: "weekly"
+      interval: "monthly"
     open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
 
   - package-ecosystem: "npm"
     directory: "/apps/web"
     schedule:
-      interval: "weekly"
+      interval: "monthly"
     open-pull-requests-limit: 5
     groups:
       # react et react-dom doivent toujours rester à la même version —
@@ -26,6 +49,12 @@ updates:
         patterns:
           - "next"
           - "eslint-config-next"
+      minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
     ignore:
       # ESLint 10 casse le lint ici : @typescript-eslint (embarqué par
       # eslint-config-next) n'implémente pas encore scopeManager.addGlobals,
@@ -36,17 +65,34 @@ updates:
       # correctif. Retirer cette règle une fois le correctif publié.
       - dependency-name: "eslint"
         versions: ["10.x"]
+      # leaflet.markercluster 2.x (décembre 2026) n'est plus un plugin qui
+      # s'attache à `L` : il exporte seulement la classe MarkerClusterGroup,
+      # donc `L.markerClusterGroup(...)` (pages/energie.js et
+      # pages/ressources/index.js) cesserait de fonctionner et les cartes
+      # tomberaient. Le paquet est aussi épinglé en version exacte dans
+      # package.json. À reprendre en migrant ces deux pages vers
+      # `new MarkerClusterGroup(...)`, avec un test en navigateur.
+      - dependency-name: "leaflet.markercluster"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "npm"
     directory: "/apps/mobile"
     schedule:
-      interval: "weekly"
+      interval: "monthly"
     open-pull-requests-limit: 5
     groups:
       # Les 3 paquets @capacitor/* doivent rester synchronisés entre eux.
       capacitor:
         patterns:
           - "@capacitor/*"
+    ignore:
+      # Capacitor 9 est une version majeure qui demande une migration du projet
+      # natif (Android, et iOS le cas échéant) à tester sur appareil — pas un
+      # simple changement de numéro. Rester sur 8.x (mises à jour mineures et
+      # correctifs toujours proposées) jusqu'à ce que cette migration soit
+      # planifiée, puis retirer cette règle.
+      - dependency-name: "@capacitor/*"
+        update-types: ["version-update:semver-major"]
 
   # Garde aussi les actions GitHub elles-mêmes à jour (actions/checkout,
   # actions/setup-node, etc.) — souvent oublié, pourtant tout aussi
@@ -54,4 +100,8 @@ updates:
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "weekly"
+      interval: "monthly"
+    groups:
+      actions:
+        patterns:
+          - "*"
