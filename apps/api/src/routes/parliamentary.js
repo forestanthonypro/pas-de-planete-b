@@ -243,6 +243,7 @@ router.post("/api/admin/ingest/deputies", requireIngestToken, async (_req, res) 
     const result = await ingestDeputies(pool);
     res.json({ status: "ok", ...result });
   } catch (err) {
+    console.error("[ingest] /api/admin/ingest/deputies :", err);
     res.status(500).json({ error: "Échec de l'ingestion", detail: errorDetail(err) });
   }
 });
@@ -252,6 +253,7 @@ router.post("/api/admin/ingest/an-groups", requireIngestToken, async (_req, res)
     const result = await ingestGroups(pool);
     res.json({ status: "ok", ...result });
   } catch (err) {
+    console.error("[ingest] /api/admin/ingest/an-groups :", err);
     res.status(500).json({ error: "Échec de l'ingestion", detail: errorDetail(err) });
   }
 });
@@ -261,6 +263,7 @@ router.post("/api/admin/ingest/scrutins", requireIngestToken, async (_req, res) 
     const result = await ingestScrutins(pool);
     res.json({ status: "ok", ...result });
   } catch (err) {
+    console.error("[ingest] /api/admin/ingest/scrutins :", err);
     res.status(500).json({ error: "Échec de l'ingestion", detail: errorDetail(err) });
   }
 });
@@ -270,6 +273,7 @@ router.post("/api/admin/ingest/deputy-votes", requireIngestToken, async (_req, r
     const result = await ingestDeputyVotes(pool);
     res.json({ status: "ok", ...result });
   } catch (err) {
+    console.error("[ingest] /api/admin/ingest/deputy-votes :", err);
     res.status(500).json({ error: "Échec de l'ingestion", detail: errorDetail(err) });
   }
 });
@@ -283,6 +287,7 @@ router.post("/api/admin/ingest/us-congress", requireIngestToken, async (_req, re
     const result = await ingestUsCongress();
     res.json({ status: "ok", ...result });
   } catch (err) {
+    console.error("[ingest] /api/admin/ingest/us-congress :", err);
     res.status(500).json({ error: "Échec de l'ingestion", detail: errorDetail(err) });
   }
 });
@@ -292,6 +297,7 @@ router.post("/api/admin/ingest/spain-congress", requireIngestToken, async (_req,
     const result = await ingestSpainCongress();
     res.json({ status: "ok", ...result });
   } catch (err) {
+    console.error("[ingest] /api/admin/ingest/spain-congress :", err);
     res.status(500).json({ error: "Échec de l'ingestion", detail: errorDetail(err) });
   }
 });
@@ -319,6 +325,7 @@ router.post("/api/admin/ingest/italy-senate", requireIngestToken, async (_req, r
     const result = await ingestItalySenate();
     res.json({ status: "ok", ...result });
   } catch (err) {
+    console.error("[ingest] /api/admin/ingest/italy-senate :", err);
     res.status(500).json({ error: "Échec de l'ingestion", detail: errorDetail(err) });
   }
 });
@@ -328,6 +335,7 @@ router.post("/api/admin/ingest/spain-senate", requireIngestToken, async (_req, r
     const result = await ingestSpainSenate();
     res.json({ status: "ok", ...result });
   } catch (err) {
+    console.error("[ingest] /api/admin/ingest/spain-senate :", err);
     res.status(500).json({ error: "Échec de l'ingestion", detail: errorDetail(err) });
   }
 });
@@ -337,6 +345,7 @@ router.post("/api/admin/ingest/italy-camera", requireIngestToken, async (_req, r
     const result = await ingestItalyCamera();
     res.json({ status: "ok", ...result });
   } catch (err) {
+    console.error("[ingest] /api/admin/ingest/italy-camera :", err);
     res.status(500).json({ error: "Échec de l'ingestion", detail: errorDetail(err) });
   }
 });
