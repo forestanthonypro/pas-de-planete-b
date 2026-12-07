@@ -125,7 +125,18 @@ jobs:
           # "CamoufoxNotInstalled" : le paquet Python camoufox est bien
           # installé (dépendance d'ecoindex-scraper), mais le binaire du
           # navigateur lui-même doit être téléchargé séparément.
-          python3 -m camoufox fetch
+          #
+          # Le téléchargement interroge api.github.com sans authentification :
+          # l'adresse partagée des runners atteint parfois la limite de débit
+          # (403 « rate limit exceeded », constaté les 6 et 7 décembre 2026,
+          # sans rapport avec le code). On réessaie donc quelques fois, en
+          # espaçant, avant de déclarer l'échec.
+          for i in 1 2 3 4 5; do
+            python3 -m camoufox fetch && break
+            if [ "$i" -eq 5 ]; then echo "camoufox fetch : échec après 5 tentatives" >&2; exit 1; fi
+            echo "Échec du téléchargement (tentative $i/5), nouvel essai dans 90 s" >&2
+            sleep 90
+          done
 
       - name: Mesurer l'EcoIndex du site
         run: |
