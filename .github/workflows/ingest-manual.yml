@@ -1,0 +1,43 @@
+name: Relancer une ingestion (manuel)
+
+# Outil de dépannage : relance UNE seule ingestion de l'API depuis l'onglet
+# Actions (Run workflow), sans refaire tout le rafraîchissement mensuel. En cas
+# d'erreur de l'API, le message d'erreur (« detail ») s'affiche dans le journal.
+on:
+  workflow_dispatch:
+    inputs:
+      endpoint:
+        description: "Nom de l'ingestion : us-congress, spain-congress, italy-camera, italy-senate, fires, deputies, scrutins, co2, ..."
+        required: true
+        type: string
+      max_time:
+        description: "Durée maximale en secondes (1200 pour us-congress, 600 pour les autres)"
+        required: false
+        default: "600"
+        type: string
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+      - name: Lancer l'ingestion
+        env:
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
+          API_URL: ${{ secrets.API_URL }}
+          # Les saisies passent par des variables d'environnement, jamais
+          # interpolées dans la commande : pas d'injection de commande possible.
+          ENDPOINT: ${{ inputs.endpoint }}
+          MAX_TIME: ${{ inputs.max_time }}
+        run: |
+          if ! [[ "$ENDPOINT" =~ ^[a-z0-9-]+$ ]]; then
+            echo "Nom d'ingestion invalide : $ENDPOINT (lettres minuscules, chiffres et tirets seulement)" >&2
+            exit 2
+          fi
+          if ! [[ "$MAX_TIME" =~ ^[0-9]+$ ]]; then
+            echo "Durée invalide : $MAX_TIME" >&2
+            exit 2
+          fi
+          .github/scripts/call-ingest.sh "$API_URL/api/admin/ingest/$ENDPOINT" "$MAX_TIME"
