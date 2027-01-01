@@ -29,23 +29,23 @@
     "ingest:species-observations:batch": "node src/ingest/speciesObservations.js --resume --max-duration-minutes=15"
   },
   "dependencies": {
-    "adm-zip": "^0.6.1",
+    "adm-zip": "^0.7.2",
     "compression": "^1.8.2",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
     "csv-parse": "^7.0.3",
     "express": "^5.3.0",
-    "express-rate-limit": "^8.7.5",
+    "express-rate-limit": "^8.7.6",
     "helmet": "^8.3.0",
     "i18n-iso-countries": "^7.11.2",
     "pg": "^8.23.1",
-    "playwright-core": "^1.65.2",
+    "playwright-core": "^1.66.1",
     "qrcode": "^1.5.4",
-    "sanitize-html": "2.18.2",
+    "sanitize-html": "2.19.0",
     "web-push": "^4.0.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "eslint": "^10.16.0"
+    "eslint": "^10.17.0"
   }
 }
